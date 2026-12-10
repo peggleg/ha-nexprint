@@ -22,6 +22,12 @@ ENDPOINT_SEARCH = "/gateway/api/v1/model-library-server/model-base-info/search"
 ENDPOINT_CHESTS = (
     "/gateway/api/v1/activity-server/model/activity/bonus-pool-v2/chests"
 )
+ENDPOINT_WALLET_INFO = (
+    "/gateway/api/v1/activity-server/model/activity/bonus-pool/users/bonus-info"
+)
+ENDPOINT_VOUCHERS = (
+    "/gateway/api/v1/activity-server/model/activity/bonus-pool-v2/expansion-coupons"
+)
 ENDPOINT_SELF_LIST = (
     "/gateway/api/v1/model-library-server/model-base-info/selfList/{bucket}"
 )
