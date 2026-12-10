@@ -25,12 +25,38 @@ In the Network filter search box (top left of the Network tab), type:
   - **Terms Acceptance**: Enforces explicit acceptance of the Nexprint Terms of Use and Privacy Policy during setup.
 - **Profile, Creator & Points Sensors**:
   - `Profile` (`sensor.nexprint_<user>_profile`): Nickname, User ID, email, country, configured printers, and avatar URL.
-  - `Creator points` (`sensor.nexprint_<user>_creator_points`): Live points balance
+  - `Creator points` (`sensor.nexprint_<user>_creator_points`): Total points, with available, frozen, unlock time, and expiring-this-month attributes.
+  - `Available points` (`sensor.nexprint_<user>_available_points`): Points ready to spend.
+  - `Frozen points` (`sensor.nexprint_<user>_frozen_points`): Points still locked, with a `frozen_unlocks_at` attribute.
+  - `Chests available` (`sensor.nexprint_<user>_chests_available`): Number of unopened chests (`statuses=AVAILABLE`).
+  - `Models in review` (`sensor.nexprint_<user>_models_in_review`): Models currently in the review pipeline, with model details as attributes.
+  - `Failed models` (`sensor.nexprint_<user>_models_failed`): Models that failed review, with the cleaned rejection reason and model URL as attributes.
   - `Published models` (`sensor.nexprint_<user>_published_models`): Total published models (`userPublishedModelCount`).
   - `Followers` (`sensor.nexprint_<user>_followers`): Total followers (`userFollowerCount`) and following count.
   - `Total likes` (`sensor.nexprint_<user>_total_likes`): Total likes (`userGetStarPeopleCount`) and favorites (`userGetFavoritePeopleCount`).
   - `Total downloads` (`sensor.nexprint_<user>_total_downloads`): Total model downloads (`userGetDownloadCount`) and prints (`userGetPrintCount`).
   - `Unread messages` (`sensor.nexprint_<user>_unread_messages`): Total unread notifications with category breakdown (`system`, `comments`, `following`, `activity`, `models`).
+
+### Model review event
+
+The integration fires `nexprint_model_review_changed` when a model leaves review, fails review, or is resubmitted. The event data includes `change` (`approved`, `rejected`, `resubmitted`, or `changed`), the affected `approved` / `rejected` / `resubmitted` model lists, and the current `in_review`, `failed`, and `published` counts.
+
+```yaml
+automation:
+  - alias: Nexprint model review changed
+    trigger:
+      - platform: event
+        event_type: nexprint_model_review_changed
+    action:
+      - service: persistent_notification.create
+        data:
+          title: "Nexprint: {{ trigger.event.data.change }}"
+          message: >-
+            {% set models = trigger.event.data.rejected
+               + trigger.event.data.approved
+               + trigger.event.data.resubmitted %}
+            {{ models | map(attribute='name') | join(', ') }}
+```
 
 ## Installation (HACS / Home Assistant Marketplace)
 

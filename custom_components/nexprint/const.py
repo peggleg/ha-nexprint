@@ -16,9 +16,15 @@ ENDPOINT_AUTH_AUTHORIZE = "/gateway/api/v1/account-center-server/authorize/code"
 ENDPOINT_AUTH_TOKEN = "/gateway/api/v1/account-center-server/token"
 ENDPOINT_USER_DATA = "/gateway/api/v1/model-user-server/member/user_data"
 ENDPOINT_USER_DASHBOARD = "/gateway/api/v1/model-user-server/member/user_dashboard"
-ENDPOINT_POINTS_BALANCE = "/gateway/api/v1/points-server/credits/balance"
+ENDPOINT_POINTS_BASIC = "/gateway/api/v1/points-server/users/basic"
 ENDPOINT_MESSAGE_STATE = "/gateway/api/v1/message-server/state"
 ENDPOINT_SEARCH = "/gateway/api/v1/model-library-server/model-base-info/search"
+ENDPOINT_CHESTS = (
+    "/gateway/api/v1/activity-server/model/activity/bonus-pool-v2/chests"
+)
+ENDPOINT_SELF_LIST = (
+    "/gateway/api/v1/model-library-server/model-base-info/selfList/{bucket}"
+)
 
 CONF_AUTH_MODE = "auth_mode"
 AUTH_MODE_PASSWORD = "password"
@@ -38,3 +44,4 @@ DEFAULT_SCAN_INTERVAL_MINUTES = 30
 
 SERVICE_SEARCH = "search"
 EVENT_SEARCH_RESULTS = "nexprint_search_results"
+EVENT_MODEL_REVIEW_CHANGED = "nexprint_model_review_changed"
