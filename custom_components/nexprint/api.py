@@ -7,7 +7,6 @@ import base64
 from dataclasses import dataclass
 import hashlib
 import html
-import logging
 import os
 import re
 import secrets
@@ -35,8 +34,6 @@ from .const import (
     ENDPOINT_SELF_LIST,
     ENDPOINT_USER_DASHBOARD,
 )
-
-_LOGGER = logging.getLogger(__name__)
 
 
 class NexprintApiError(Exception):
@@ -452,15 +449,7 @@ class NexprintApiClient:
                 ENDPOINT_SELF_LIST.format(bucket=1),
                 params={"loadGeneratorInfo": "true"},
             ),
-            return_exceptions=True,
         )
-        for name, result in (
-            ("chests", chests_data),
-            ("review", review_data),
-            ("failed", failed_data),
-        ):
-            if isinstance(result, Exception):
-                _LOGGER.debug("Nexprint %s lookup failed: %s", name, result)
 
         user_data = dashboard_root.get("userData") or {}
         stats = dashboard_root.get("userStatistics") or {}
