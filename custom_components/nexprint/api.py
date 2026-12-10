@@ -33,6 +33,8 @@ from .const import (
     ENDPOINT_SEARCH,
     ENDPOINT_SELF_LIST,
     ENDPOINT_USER_DASHBOARD,
+    ENDPOINT_VOUCHERS,
+    ENDPOINT_WALLET_INFO,
 )
 
 
@@ -89,6 +91,15 @@ class NexprintAccountData:
     frozen_unlocks_at: int | None
     expiring_points: int
     chests_available: int
+    wallet_available: float
+    wallet_total_earned: float
+    wallet_withdrawn: float
+    wallet_pending_withdrawal: float
+    wallet_withdraw_count: int
+    vouchers_available: int
+    vouchers_used: int
+    available_vouchers: list[dict[str, Any]]
+    best_voucher: dict[str, Any] | None
     models_in_review: int
     models_failed: int
     review_models: list[dict[str, Any]]
@@ -182,6 +193,33 @@ def _count_chests(payload: Any) -> int:
         return 0
     items = payload.get("items")
     return len(items) if isinstance(items, list) else 0
+
+
+def _parse_vouchers(payload: Any) -> list[dict[str, Any]]:
+    """Extract vouchers from an expansion-coupons payload."""
+    if not isinstance(payload, dict):
+        return []
+    items = payload.get("items")
+    if not isinstance(items, list):
+        return []
+    vouchers: list[dict[str, Any]] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        factor = item.get("factor")
+        vouchers.append(
+            {
+                "voucher_id": str(item.get("voucherId") or ""),
+                "name": str(item.get("name") or "Voucher"),
+                "status": item.get("status"),
+                "factor": float(factor)
+                if isinstance(factor, (int, float))
+                else None,
+                "cap_value": item.get("capValue"),
+                "expires_at": item.get("expiresAt"),
+            }
+        )
+    return vouchers
 
 
 class NexprintApiClient:
@@ -428,14 +466,20 @@ class NexprintApiClient:
         raise NexprintAuthError("Unable to authenticate with Nexprint")
 
     async def async_get_account_data(self) -> NexprintAccountData:
-        """Fetch dashboard stats, points, chests, review state, and unread counts."""
+        """Fetch dashboard stats, points, wallet, vouchers, review, and unread counts."""
         dashboard_root = await self._async_request("POST", ENDPOINT_USER_DASHBOARD)
         msg_data, points_data = await asyncio.gather(
             self._async_request("GET", ENDPOINT_MESSAGE_STATE),
             self._async_request("GET", ENDPOINT_POINTS_BASIC),
         )
 
-        chests_data, review_data, failed_data = await asyncio.gather(
+        (
+            chests_data,
+            review_data,
+            failed_data,
+            wallet_data,
+            voucher_data,
+        ) = await asyncio.gather(
             self._async_request(
                 "GET", ENDPOINT_CHESTS, params={"statuses": "AVAILABLE"}
             ),
@@ -449,6 +493,8 @@ class NexprintApiClient:
                 ENDPOINT_SELF_LIST.format(bucket=1),
                 params={"loadGeneratorInfo": "true"},
             ),
+            self._async_request("GET", ENDPOINT_WALLET_INFO),
+            self._async_request("GET", ENDPOINT_VOUCHERS),
         )
 
         user_data = dashboard_root.get("userData") or {}
@@ -463,6 +509,21 @@ class NexprintApiClient:
 
         review_models = _parse_self_models(review_data)
         failed_models = _parse_self_models(failed_data)
+
+        wallet = wallet_data if isinstance(wallet_data, dict) else {}
+        vouchers = _parse_vouchers(voucher_data)
+        available_vouchers = [
+            voucher for voucher in vouchers if voucher["status"] == "AVAILABLE"
+        ]
+        best_voucher = max(
+            (
+                voucher
+                for voucher in available_vouchers
+                if voucher["factor"] is not None
+            ),
+            key=lambda voucher: voucher["factor"],
+            default=None,
+        )
 
         frozen_unlocks_at = points.get("frozenUnlockAt")
         if not isinstance(frozen_unlocks_at, int):
@@ -505,6 +566,17 @@ class NexprintApiClient:
             frozen_unlocks_at=frozen_unlocks_at,
             expiring_points=int(points.get("expiringPointsThisMonth") or 0),
             chests_available=_count_chests(chests_data),
+            wallet_available=float(wallet.get("availableAmount") or 0),
+            wallet_total_earned=float(wallet.get("totalEarned") or 0),
+            wallet_withdrawn=float(wallet.get("withdrawAmount") or 0),
+            wallet_pending_withdrawal=float(wallet.get("pendingWithdrawAmount") or 0),
+            wallet_withdraw_count=int(wallet.get("withdrawCount") or 0),
+            vouchers_available=len(available_vouchers),
+            vouchers_used=sum(
+                1 for voucher in vouchers if voucher["status"] == "USED"
+            ),
+            available_vouchers=available_vouchers,
+            best_voucher=best_voucher,
             models_in_review=len(review_models),
             models_failed=len(failed_models),
             review_models=review_models,

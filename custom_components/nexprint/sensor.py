@@ -38,6 +38,11 @@ def _format_timestamp(value: int | None) -> str | None:
     return datetime.fromtimestamp(value / 1000, tz=timezone.utc).isoformat()
 
 
+def _format_voucher(voucher: dict[str, Any]) -> dict[str, Any]:
+    """Return a voucher dict with an ISO expiry timestamp."""
+    return {**voucher, "expires_at": _format_timestamp(voucher.get("expires_at"))}
+
+
 SENSORS: tuple[NexprintSensorDescription, ...] = (
     NexprintSensorDescription(
         key="profile",
@@ -139,6 +144,42 @@ SENSORS: tuple[NexprintSensorDescription, ...] = (
         icon="mdi:treasure-chest",
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda d: d.chests_available,
+    ),
+    NexprintSensorDescription(
+        key="available_for_withdrawal",
+        name="Available for withdrawal",
+        icon="mdi:cash",
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement="USD",
+        suggested_display_precision=2,
+        value_fn=lambda d: d.wallet_available,
+        attr_fn=lambda d: {
+            "total_earned": d.wallet_total_earned,
+            "withdraw_amount": d.wallet_withdrawn,
+            "pending_withdraw_amount": d.wallet_pending_withdrawal,
+            "withdraw_count": d.wallet_withdraw_count,
+        },
+    ),
+    NexprintSensorDescription(
+        key="vouchers_available",
+        name="Vouchers available",
+        icon="mdi:ticket-percent-outline",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: d.vouchers_available,
+        attr_fn=lambda d: {
+            "vouchers": [
+                _format_voucher(voucher) for voucher in d.available_vouchers
+            ],
+            "used": d.vouchers_used,
+        },
+    ),
+    NexprintSensorDescription(
+        key="best_voucher_boost",
+        name="Best voucher boost",
+        icon="mdi:rocket-launch-outline",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: d.best_voucher["factor"] if d.best_voucher else 0.0,
+        attr_fn=lambda d: _format_voucher(d.best_voucher) if d.best_voucher else {},
     ),
     NexprintSensorDescription(
         key="models_in_review",

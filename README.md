@@ -29,6 +29,9 @@ In the Network filter search box (top left of the Network tab), type:
   - `Available points` (`sensor.nexprint_<user>_available_points`): Points ready to spend.
   - `Frozen points` (`sensor.nexprint_<user>_frozen_points`): Points still locked, with a `frozen_unlocks_at` attribute.
   - `Chests available` (`sensor.nexprint_<user>_chests_available`): Number of unopened chests (`statuses=AVAILABLE`).
+  - `Available for withdrawal` (`sensor.nexprint_<user>_available_for_withdrawal`): Cash available to withdraw in USD, with total earned, withdrawn, pending withdrawal, and withdrawal count as attributes.
+  - `Vouchers available` (`sensor.nexprint_<user>_vouchers_available`): Number of unused Bonus Boost vouchers, with each voucher's name, multiplier, cash cap, and expiry as attributes.
+  - `Best voucher boost` (`sensor.nexprint_<user>_best_voucher_boost`): Highest multiplier among available vouchers (`0` when none), with the best voucher's details as attributes.
   - `Models in review` (`sensor.nexprint_<user>_models_in_review`): Models currently in the review pipeline, with model details as attributes.
   - `Failed models` (`sensor.nexprint_<user>_models_failed`): Models that failed review, with the cleaned rejection reason and model URL as attributes.
   - `Published models` (`sensor.nexprint_<user>_published_models`): Total published models (`userPublishedModelCount`).
