@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -28,6 +29,13 @@ class NexprintSensorDescription(SensorEntityDescription):
 
     value_fn: Callable[[NexprintAccountData], Any]
     attr_fn: Callable[[NexprintAccountData], dict[str, Any]] | None = None
+
+
+def _format_timestamp(value: int | None) -> str | None:
+    """Return an ISO 8601 UTC timestamp from epoch milliseconds."""
+    if not value:
+        return None
+    return datetime.fromtimestamp(value / 1000, tz=timezone.utc).isoformat()
 
 
 SENSORS: tuple[NexprintSensorDescription, ...] = (
@@ -102,8 +110,51 @@ SENSORS: tuple[NexprintSensorDescription, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda d: d.points_balance,
         attr_fn=lambda d: {
-            "creation_points": d.creation_points,
+            "available_points": d.available_points,
+            "frozen_points": d.frozen_points,
+            "frozen_unlocks_at": _format_timestamp(d.frozen_unlocks_at),
+            "expiring_this_month": d.expiring_points,
         },
+    ),
+    NexprintSensorDescription(
+        key="available_points",
+        name="Available points",
+        icon="mdi:star",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: d.available_points,
+    ),
+    NexprintSensorDescription(
+        key="frozen_points",
+        name="Frozen points",
+        icon="mdi:snowflake",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: d.frozen_points,
+        attr_fn=lambda d: {
+            "frozen_unlocks_at": _format_timestamp(d.frozen_unlocks_at),
+        },
+    ),
+    NexprintSensorDescription(
+        key="chests_available",
+        name="Chests available",
+        icon="mdi:treasure-chest",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: d.chests_available,
+    ),
+    NexprintSensorDescription(
+        key="models_in_review",
+        name="Models in review",
+        icon="mdi:file-search-outline",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: d.models_in_review,
+        attr_fn=lambda d: {"models": d.review_models},
+    ),
+    NexprintSensorDescription(
+        key="models_failed",
+        name="Failed models",
+        icon="mdi:alert-circle-outline",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: d.models_failed,
+        attr_fn=lambda d: {"models": d.failed_models},
     ),
 )
 

@@ -6,7 +6,10 @@ import asyncio
 import base64
 from dataclasses import dataclass
 import hashlib
+import html
+import logging
 import os
+import re
 import secrets
 from typing import Any
 from urllib.parse import parse_qs, urlparse
@@ -25,11 +28,15 @@ from .const import (
     ENDPOINT_AUTH_KEY,
     ENDPOINT_AUTH_LOGIN,
     ENDPOINT_AUTH_TOKEN,
+    ENDPOINT_CHESTS,
     ENDPOINT_MESSAGE_STATE,
-    ENDPOINT_POINTS_BALANCE,
+    ENDPOINT_POINTS_BASIC,
     ENDPOINT_SEARCH,
+    ENDPOINT_SELF_LIST,
     ENDPOINT_USER_DASHBOARD,
 )
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class NexprintApiError(Exception):
@@ -80,7 +87,15 @@ class NexprintAccountData:
     total_downloads: int
     total_prints: int
     points_balance: int
-    creation_points: int
+    available_points: int
+    frozen_points: int
+    frozen_unlocks_at: int | None
+    expiring_points: int
+    chests_available: int
+    models_in_review: int
+    models_failed: int
+    review_models: list[dict[str, Any]]
+    failed_models: list[dict[str, Any]]
     unread_messages_total: int
     unread_system: int
     unread_comments: int
@@ -121,6 +136,55 @@ def _generate_pkce() -> tuple[str, str]:
     digest = hashlib.sha256(verifier.encode("ascii")).digest()
     challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
     return verifier, challenge
+
+
+_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def _strip_html(value: str | None) -> str | None:
+    """Return plain text from an HTML fragment."""
+    if not value:
+        return None
+    text = html.unescape(_TAG_RE.sub(" ", value))
+    return " ".join(text.split()) or None
+
+
+def _parse_self_models(payload: Any) -> list[dict[str, Any]]:
+    """Extract models from a selfList payload."""
+    if not isinstance(payload, list):
+        return []
+    models: list[dict[str, Any]] = []
+    for entry in payload:
+        if not isinstance(entry, dict):
+            continue
+        model = entry.get("modelBaseInfoRespVO")
+        if not isinstance(model, dict):
+            continue
+        public_id = str(model.get("modelOutId") or "")
+        internal_id = str(model.get("id") or "")
+        models.append(
+            {
+                "model_id": internal_id or public_id,
+                "public_id": public_id or None,
+                "name": str(model.get("modelName") or "Unknown Model"),
+                "reason": _strip_html(model.get("examineMsg")),
+                "url": f"{BASE_URL}/en/models/{public_id}" if public_id else None,
+                "edit_url": (
+                    f"{BASE_URL}/en/editUpload/{internal_id}"
+                    if internal_id
+                    else None
+                ),
+            }
+        )
+    return models
+
+
+def _count_chests(payload: Any) -> int:
+    """Count available chests in a bonus-pool payload."""
+    if not isinstance(payload, dict):
+        return 0
+    items = payload.get("items")
+    return len(items) if isinstance(items, list) else 0
 
 
 class NexprintApiClient:
@@ -169,7 +233,7 @@ class NexprintApiClient:
             headers["Authorization"] = f"Bearer {self._access_token}"
         return headers
 
-    def _unwrap(self, payload: Any) -> dict[str, Any]:
+    def _unwrap(self, payload: Any) -> Any:
         """Validate Nexprint's wrapped JSON status code inside HTTP 200 responses."""
         if not isinstance(payload, dict):
             raise NexprintApiError("Unexpected non-object JSON response from Nexprint")
@@ -187,7 +251,7 @@ class NexprintApiClient:
             raise NexprintApiError(f"Nexprint gateway error ({code}): {msg}")
 
         data = payload.get("data")
-        return data if isinstance(data, dict) else payload
+        return data if data is not None else payload
 
     async def async_login_with_password(self) -> tuple[str, str | None]:
         """Perform Elegoo's RSA+AES login flow and obtain Nexprint tokens."""
@@ -331,7 +395,7 @@ class NexprintApiClient:
 
     async def _async_request(
         self, method: str, endpoint: str, *, require_auth: bool = True, **kwargs: Any
-    ) -> dict[str, Any]:
+    ) -> Any:
         """Make a gateway call with automatic token refresh / re-login."""
         if require_auth and not self._access_token and self._email and self._password:
             await self.async_login_with_password()
@@ -367,12 +431,36 @@ class NexprintApiClient:
         raise NexprintAuthError("Unable to authenticate with Nexprint")
 
     async def async_get_account_data(self) -> NexprintAccountData:
-        """Fetch user dashboard stats, points balance, and unread message counts."""
+        """Fetch dashboard stats, points, chests, review state, and unread counts."""
         dashboard_root = await self._async_request("POST", ENDPOINT_USER_DASHBOARD)
         msg_data, points_data = await asyncio.gather(
             self._async_request("GET", ENDPOINT_MESSAGE_STATE),
-            self._async_request("GET", ENDPOINT_POINTS_BALANCE),
+            self._async_request("GET", ENDPOINT_POINTS_BASIC),
         )
+
+        chests_data, review_data, failed_data = await asyncio.gather(
+            self._async_request(
+                "GET", ENDPOINT_CHESTS, params={"statuses": "AVAILABLE"}
+            ),
+            self._async_request(
+                "GET",
+                ENDPOINT_SELF_LIST.format(bucket=0),
+                params={"loadGeneratorInfo": "true"},
+            ),
+            self._async_request(
+                "GET",
+                ENDPOINT_SELF_LIST.format(bucket=1),
+                params={"loadGeneratorInfo": "true"},
+            ),
+            return_exceptions=True,
+        )
+        for name, result in (
+            ("chests", chests_data),
+            ("review", review_data),
+            ("failed", failed_data),
+        ):
+            if isinstance(result, Exception):
+                _LOGGER.debug("Nexprint %s lookup failed: %s", name, result)
 
         user_data = dashboard_root.get("userData") or {}
         stats = dashboard_root.get("userStatistics") or {}
@@ -382,10 +470,14 @@ class NexprintApiClient:
             for p in printers_raw
             if isinstance(p, dict) and p.get("printerTypeName")
         ]
+        points = points_data if isinstance(points_data, dict) else {}
 
-        # Prefer points-server availableCredits; fall back to dashboard userCreditNow
-        creator_points = int(stats.get("userCreditNow") or 0)
-        creation_points = int(points_data.get("availableCredits") or 0)
+        review_models = _parse_self_models(review_data)
+        failed_models = _parse_self_models(failed_data)
+
+        frozen_unlocks_at = points.get("frozenUnlockAt")
+        if not isinstance(frozen_unlocks_at, int):
+            frozen_unlocks_at = None
 
         sys_unread = int(msg_data.get("systemMessageUnreadNum") or 0)
         fol_unread = int(msg_data.get("followingMessageUnreadNum") or 0)
@@ -412,8 +504,22 @@ class NexprintApiClient:
             total_favorites=int(stats.get("userGetFavoritePeopleCount") or 0),
             total_downloads=int(stats.get("userGetDownloadCount") or 0),
             total_prints=int(stats.get("userGetPrintCount") or 0),
-            points_balance=creator_points,
-            creation_points=creation_points,
+            points_balance=int(
+                points.get("totalPoints") or stats.get("userCreditNow") or 0
+            ),
+            available_points=int(
+                points.get("availablePoints") or stats.get("availablePoints") or 0
+            ),
+            frozen_points=int(
+                points.get("frozenPoints") or stats.get("frozenPoints") or 0
+            ),
+            frozen_unlocks_at=frozen_unlocks_at,
+            expiring_points=int(points.get("expiringPointsThisMonth") or 0),
+            chests_available=_count_chests(chests_data),
+            models_in_review=len(review_models),
+            models_failed=len(failed_models),
+            review_models=review_models,
+            failed_models=failed_models,
             unread_messages_total=(
                 sys_unread + fol_unread + com_unread + act_unread + mod_unread
             ),
