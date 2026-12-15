@@ -27,7 +27,7 @@ In the Network filter search box (top left of the Network tab), type:
   - `Profile` (`sensor.nexprint_<user>_profile`): Nickname, User ID, email, country, configured printers, and avatar URL.
   - `Creator points` (`sensor.nexprint_<user>_creator_points`): Total points, with available, frozen, unlock time, and expiring-this-month attributes.
   - `Available points` (`sensor.nexprint_<user>_available_points`): Points ready to spend.
-  - `Frozen points` (`sensor.nexprint_<user>_frozen_points`): Points still locked, with a `frozen_unlocks_at` attribute.
+  - `Frozen points` (`sensor.nexprint_<user>_frozen_points`): Points still locked, with `frozen_unlocks_at` (last unlock), `next_unlock_at`, and `unlock_schedule` attributes. `unlock_schedule` maps each UTC date from today through the next 7 days to the points unlocking that day.
   - `Chests available` (`sensor.nexprint_<user>_chests_available`): Number of unopened chests (`statuses=AVAILABLE`).
   - `Available for withdrawal` (`sensor.nexprint_<user>_available_for_withdrawal`): Cash available to withdraw in USD, with total earned, withdrawn, pending withdrawal, and withdrawal count as attributes.
   - `Vouchers available` (`sensor.nexprint_<user>_vouchers_available`): Number of unused Bonus Boost vouchers, with each voucher's name, multiplier, cash cap, and expiry as attributes.

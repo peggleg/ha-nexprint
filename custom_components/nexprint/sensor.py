@@ -136,6 +136,8 @@ SENSORS: tuple[NexprintSensorDescription, ...] = (
         value_fn=lambda d: d.frozen_points,
         attr_fn=lambda d: {
             "frozen_unlocks_at": _format_timestamp(d.frozen_unlocks_at),
+            "next_unlock_at": _format_timestamp(d.next_unlock_at),
+            "unlock_schedule": d.unlock_schedule,
         },
     ),
     NexprintSensorDescription(

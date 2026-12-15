@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 import hashlib
 import html
 import os
@@ -30,6 +31,7 @@ from .const import (
     ENDPOINT_CHESTS,
     ENDPOINT_MESSAGE_STATE,
     ENDPOINT_POINTS_BASIC,
+    ENDPOINT_POINTS_TRANSACTIONS,
     ENDPOINT_SEARCH,
     ENDPOINT_SELF_LIST,
     ENDPOINT_USER_DASHBOARD,
@@ -89,6 +91,8 @@ class NexprintAccountData:
     available_points: int
     frozen_points: int
     frozen_unlocks_at: int | None
+    next_unlock_at: int | None
+    unlock_schedule: dict[str, int]
     expiring_points: int
     chests_available: int
     wallet_available: float
@@ -220,6 +224,42 @@ def _parse_vouchers(payload: Any) -> list[dict[str, Any]]:
             }
         )
     return vouchers
+
+
+def _parse_points_unlocks(payload: Any) -> list[tuple[int, int]]:
+    """Extract (unlock time, points) pairs from a points transactions payload."""
+    if not isinstance(payload, dict):
+        return []
+    items = payload.get("list")
+    if not isinstance(items, list):
+        return []
+    events: list[tuple[int, int]] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        unlock_at = item.get("frozenUnlockAt")
+        points = item.get("points")
+        if isinstance(unlock_at, int) and isinstance(points, int):
+            events.append((unlock_at, points))
+    return events
+
+
+def _daily_unlock_schedule(
+    events: list[tuple[int, int]], now_ms: int
+) -> tuple[int | None, dict[str, int]]:
+    """Bucket future points unlocks by UTC date: today plus the next 7 days."""
+    today = datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc).date()
+    schedule: dict[str, int] = {
+        (today + timedelta(days=offset)).isoformat(): 0 for offset in range(8)
+    }
+    future = [(ts, points) for ts, points in events if ts > now_ms]
+    if not future:
+        return None, schedule
+    for unlock_at, points in future:
+        day = datetime.fromtimestamp(unlock_at / 1000, tz=timezone.utc).date()
+        key = day.isoformat()
+        schedule[key] = schedule.get(key, 0) + points
+    return min(ts for ts, _ in future), schedule
 
 
 class NexprintApiClient:
@@ -529,6 +569,42 @@ class NexprintApiClient:
         if not isinstance(frozen_unlocks_at, int):
             frozen_unlocks_at = None
 
+        frozen_points = int(
+            points.get("frozenPoints") or stats.get("frozenPoints") or 0
+        )
+        now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+        unlock_events: list[tuple[int, int]] = []
+        if frozen_points > 0:
+            fetched = 0
+            total: int | None = None
+            for page in range(1, 21):
+                tx_data = await self._async_request(
+                    "GET",
+                    ENDPOINT_POINTS_TRANSACTIONS,
+                    params={"pageNo": str(page), "pageSize": "50"},
+                )
+                if not isinstance(tx_data, dict):
+                    break
+                items = tx_data.get("list")
+                if not isinstance(items, list) or not items:
+                    break
+                page_events = _parse_points_unlocks(tx_data)
+                unlock_events.extend(
+                    event for event in page_events if event[0] > now_ms
+                )
+                fetched += len(items)
+                total_value = tx_data.get("total")
+                total = total_value if isinstance(total_value, int) else total
+                if sum(points for _, points in unlock_events) >= frozen_points:
+                    break
+                if total is not None and fetched >= total:
+                    break
+                if page_events and max(ts for ts, _ in page_events) <= now_ms:
+                    break
+        next_unlock_at, unlock_schedule = _daily_unlock_schedule(
+            unlock_events, now_ms
+        )
+
         sys_unread = int(msg_data.get("systemMessageUnreadNum") or 0)
         fol_unread = int(msg_data.get("followingMessageUnreadNum") or 0)
         com_unread = int(msg_data.get("commentMessageUnreadNum") or 0)
@@ -560,10 +636,10 @@ class NexprintApiClient:
             available_points=int(
                 points.get("availablePoints") or stats.get("availablePoints") or 0
             ),
-            frozen_points=int(
-                points.get("frozenPoints") or stats.get("frozenPoints") or 0
-            ),
+            frozen_points=frozen_points,
             frozen_unlocks_at=frozen_unlocks_at,
+            next_unlock_at=next_unlock_at,
+            unlock_schedule=unlock_schedule,
             expiring_points=int(points.get("expiringPointsThisMonth") or 0),
             chests_available=_count_chests(chests_data),
             wallet_available=float(wallet.get("availableAmount") or 0),

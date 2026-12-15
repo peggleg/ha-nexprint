@@ -17,6 +17,7 @@ ENDPOINT_AUTH_TOKEN = "/gateway/api/v1/account-center-server/token"
 ENDPOINT_USER_DATA = "/gateway/api/v1/model-user-server/member/user_data"
 ENDPOINT_USER_DASHBOARD = "/gateway/api/v1/model-user-server/member/user_dashboard"
 ENDPOINT_POINTS_BASIC = "/gateway/api/v1/points-server/users/basic"
+ENDPOINT_POINTS_TRANSACTIONS = "/gateway/api/v1/points-server/users/transactions/page"
 ENDPOINT_MESSAGE_STATE = "/gateway/api/v1/message-server/state"
 ENDPOINT_SEARCH = "/gateway/api/v1/model-library-server/model-base-info/search"
 ENDPOINT_CHESTS = (
